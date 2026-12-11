@@ -103,7 +103,7 @@ public class FlagBlock extends Block implements EntityBlock {
         }
         if (!level.isClientSide() && level.getBlockEntity(pos) instanceof FlagBlockEntity flag) {
             flag.rotateDesign();
-            level.playSound(null, pos, SoundEvents.WOOL_PLACE, SoundSource.BLOCKS, 0.8F, 1.2F);
+            SoundEvents.WOOL.placeSound().ifPresent(sound -> level.playSound(null, pos, sound.value(), SoundSource.BLOCKS, 0.8F, 1.2F));
         }
         return InteractionResult.SUCCESS;
     }

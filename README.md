@@ -2,7 +2,7 @@
 
 Flags that really wave in the wind, in any design you can make on a banner.
 
-Fabric mod for Minecraft 26.3. Needs Fabric API. Install on the server and every client.
+Fabric mod for Minecraft 26.4. Needs Fabric API. Install on the server and every client.
 
 ## How to use
 

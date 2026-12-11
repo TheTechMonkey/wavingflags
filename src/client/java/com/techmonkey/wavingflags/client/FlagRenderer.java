@@ -1,5 +1,6 @@
 package com.techmonkey.wavingflags.client;
 
+import net.minecraft.client.renderer.blockentity.BannerRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
 import org.jspecify.annotations.Nullable;
@@ -71,11 +72,11 @@ public class FlagRenderer implements BlockEntityRenderer<FlagBlockEntity, FlagRe
 
         // Plain cloth underneath (gives the wool texture/shading), then the dyed layers on top.
         submitLayer(collector, 0, poseStack, cloth, Sheets.BANNER_BASE, true, -1, state.lightCoords);
-        submitLayer(collector, 1, poseStack, cloth, Sheets.BANNER_PATTERN_BASE, false, state.baseColor.getTextureDiffuseColor(), state.lightCoords);
+        submitLayer(collector, 1, poseStack, cloth, Sheets.BANNER_PATTERN_BASE, false, BannerRenderer.DYED_PATTERN_COLOR.pick(state.baseColor), state.lightCoords);
         for (int i = 0; i < MAX_PATTERNS && i < state.patterns.layers().size(); i++) {
             BannerPatternLayers.Layer layer = state.patterns.layers().get(i);
             submitLayer(collector, i + 2, poseStack, cloth, Sheets.getBannerSprite(layer.pattern()), false,
-                    layer.color().getTextureDiffuseColor(), state.lightCoords);
+                    BannerRenderer.DYED_PATTERN_COLOR.pick(layer.color()), state.lightCoords);
         }
     }
 
