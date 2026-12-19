@@ -3,6 +3,7 @@ package com.techmonkey.wavingflags.client;
 import net.minecraft.client.renderer.blockentity.BannerRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.blaze3d.vertex.VertexConsumer;
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap;
 import org.jspecify.annotations.Nullable;
 
 import net.minecraft.client.renderer.Sheets;
@@ -30,6 +31,9 @@ import com.techmonkey.wavingflags.FlagBlockEntity;
  *
  * <p>The cloth is a grid of small quads. Each column is pushed sideways by a traveling sine
  * wave that is pinned at the pole and grows toward the free end, so it reads as wind.
+ *
+ * <p>With Living Wind installed, the flag swings around its pole to fly downwind, ripples faster
+ * and harder in strong wind, and droops toward the pole when the air is calm.
  */
 public class FlagRenderer implements BlockEntityRenderer<FlagBlockEntity, FlagRenderState> {
     /** Front face of the banner cloth in the 64x64 banner textures: x 1..21, y 1..41. */
@@ -40,6 +44,9 @@ public class FlagRenderer implements BlockEntityRenderer<FlagBlockEntity, FlagRe
     private static final int MAX_PATTERNS = 16;
 
     private final SpriteGetter sprites;
+    /** Smoothed wind per flag position: {flyX, flyZ, strength, phase, lastTime}. */
+    private final Long2ObjectOpenHashMap<float[]> windByFlag = new Long2ObjectOpenHashMap<>();
+    private final float[] windSample = new float[3];
 
     public FlagRenderer(BlockEntityRendererProvider.Context context) {
         this.sprites = context.sprites();
@@ -64,6 +71,52 @@ public class FlagRenderer implements BlockEntityRenderer<FlagBlockEntity, FlagRe
         BlockPos pos = flag.getBlockPos();
         // Neighboring flags shouldn't wave in perfect sync.
         state.seed = (float) Math.floorMod(pos.getX() * 7 + pos.getY() * 9 + pos.getZ() * 13, 100) * 0.0628F;
+        extractWind(pos, state);
+    }
+
+    /** Reads Living Wind at the top of the pole and smooths it per flag. */
+    private void extractWind(BlockPos pos, FlagRenderState state) {
+        double poleX = pos.getX() + 0.5 - state.facing.getStepX();
+        double poleZ = pos.getZ() + 0.5 - state.facing.getStepZ();
+        if (!FlagWind.sample(poleX, pos.getY() + 1.0, poleZ, windSample)) {
+            state.livingWind = false;
+            return;
+        }
+        long key = pos.asLong();
+        float[] smooth = windByFlag.get(key);
+        if (smooth == null) {
+            if (windByFlag.size() > 4096) windByFlag.clear();
+            smooth = new float[] { state.facing.getStepX(), state.facing.getStepZ(), 0.0F, state.seed, state.time };
+            windByFlag.put(key, smooth);
+        }
+        float dt = state.time - smooth[4];
+        if (dt < 0.0F || dt > 40.0F) dt = 0.0F; // Time jumped (new world, long pause): don't spin the wave.
+        smooth[4] = state.time;
+
+        float strength = Math.max(0.0F, windSample[2]);
+        float follow = 1.0F - (float) Math.exp(-dt * 0.08F);
+        smooth[2] += (strength - smooth[2]) * follow;
+        float length = (float) Math.sqrt(windSample[0] * windSample[0] + windSample[1] * windSample[1]);
+        if (length > 0.01F) {
+            // Turn toward the wind; a still flag keeps pointing where it last flew.
+            float turn = 1.0F - (float) Math.exp(-dt * 0.05F);
+            float x = smooth[0] + (windSample[0] / length - smooth[0]) * turn;
+            float z = smooth[1] + (windSample[1] / length - smooth[1]) * turn;
+            float norm = (float) Math.sqrt(x * x + z * z);
+            if (norm > 1.0E-4F) {
+                smooth[0] = x / norm;
+                smooth[1] = z / norm;
+            }
+        }
+        float push = Math.min(smooth[2] / 0.8F, 1.6F);
+        smooth[3] += dt * (0.05F + 0.25F * push);
+        if (smooth[3] > 10000.0F) smooth[3] -= (float) (Math.PI * 2.0) * 1000.0F;
+
+        state.livingWind = true;
+        state.flyX = smooth[0];
+        state.flyZ = smooth[1];
+        state.windStrength = smooth[2];
+        state.phase = smooth[3];
     }
 
     @Override
@@ -117,23 +170,43 @@ public class FlagRenderer implements BlockEntityRenderer<FlagBlockEntity, FlagRe
             columns = Math.max(10, Math.round(length * 10.0F));
             rows = Math.max(2, size * 3);
 
-            Direction fly = state.facing;
-            Direction side = fly.getClockWise();
-            float flyX = fly.getStepX();
-            float flyZ = fly.getStepZ();
-            float sideX = side.getStepX();
-            float sideZ = side.getStepZ();
+            Direction facing = state.facing;
+            // The pole is the fence post behind this block.
+            float poleX = 0.5F - facing.getStepX();
+            float poleZ = 0.5F - facing.getStepZ();
+            float flyX;
+            float flyZ;
+            float amplitude = 0.11F + 0.08F * size;
+            float phase;
+            // How far the cloth tips down toward the pole: 0 = straight out, 1 = hanging.
+            float droop = 0.0F;
+            if (state.livingWind) {
+                flyX = state.flyX;
+                flyZ = state.flyZ;
+                float push = Math.min(state.windStrength / 0.8F, 1.6F);
+                amplitude *= 0.35F + 0.65F * Math.min(push, 1.3F);
+                phase = state.phase;
+                droop = 1.0F - Math.min(push, 1.0F);
+                droop = droop * droop;
+            } else {
+                flyX = facing.getStepX();
+                flyZ = facing.getStepZ();
+                phase = state.time * 0.22F + state.seed;
+            }
+            // Side of the cloth: the fly direction turned a quarter turn clockwise (seen from above).
+            float sideX = -flyZ;
+            float sideZ = flyX;
+            float droopAngle = droop * 1.25F;
+            float outward = (float) Math.cos(droopAngle);
+            float downward = (float) Math.sin(droopAngle);
 
-            // The pole is the fence post behind this block; hang the cloth from its outer edge.
-            float hoistX = 0.5F - flyX * 0.875F;
-            float hoistZ = 0.5F - flyZ * 0.875F;
+            // Hang the cloth from the outer edge of the post, on the side it flies toward.
+            float hoistX = poleX + flyX * 0.125F;
+            float hoistZ = poleZ + flyZ * 0.125F;
             float top = 1.0F - 0.03125F;
 
             float wavelength = 1.1F + 0.55F * size;
             float waveNumber = (float) (Math.PI * 2.0) / wavelength;
-            float speed = 0.22F;
-            float amplitude = 0.11F + 0.08F * size;
-            float phase = state.time * speed + state.seed;
 
             x = new float[columns + 1][rows + 1];
             y = new float[columns + 1][rows + 1];
@@ -164,9 +237,10 @@ public class FlagRenderer implements BlockEntityRenderer<FlagBlockEntity, FlagRe
                     float offset = sideways + flutter;
                     // The free corner sags a little.
                     float sag = 0.04F * size * across * across;
-                    x[i][j] = hoistX + flyX * along + sideX * offset;
-                    y[i][j] = top - down - sag;
-                    z[i][j] = hoistZ + flyZ * along + sideZ * offset;
+                    // In calm air the free end swings down toward the pole; the hoist edge stays on the pole.
+                    x[i][j] = hoistX + flyX * along * outward + sideX * offset;
+                    y[i][j] = top - down - sag - along * downward;
+                    z[i][j] = hoistZ + flyZ * along * outward + sideZ * offset;
                 }
             }
         }

@@ -8,3 +8,5 @@ mc-signatures.txt
 mc-item-signatures*.txt
 runserver-*.txt
 runclient-*.txt
+libs/
+build-log.txt

@@ -26,3 +26,11 @@ Flags are 1.5 times as long as they are tall. The cloth is real rippling geometr
 looks right from every angle, and each flag waves a little out of step with its neighbors.
 Break the flag (or its post) and you get it back with its design. Plain flags in every color
 are in the Waving Flags creative tab.
+
+## Living Wind
+
+Optional. With [Living Wind](https://modrinth.com/mod/living-wind) installed (either edition),
+flags swing around their pole to fly downwind, ripple faster and harder as the wind picks up,
+and droop toward the pole in calm air. Without it, flags wave exactly as before, flying away
+from the post they hang on. It is visual only and uses Living Wind's client API, so Waving
+Flags does not need Living Wind on the server.
